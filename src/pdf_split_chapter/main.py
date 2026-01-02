@@ -1,6 +1,7 @@
 import os
 import sys
 import re
+import shlex
 from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 
@@ -21,7 +22,63 @@ def get_abbreviation(name):
         return stem[:10]
     return abbr[:10]
 
-def split_pdf_by_bookmarks(pdf_path):
+def preview_outline(outline, reader, level=0):
+    """Recursively print the outline to show structure."""
+    if not outline:
+        return
+
+    for item in outline:
+        if isinstance(item, list):
+            preview_outline(item, reader, level + 1)
+        else:
+            try:
+                page_num = reader.get_destination_page_number(item)
+                indent = "  " * level
+                print(f"{indent}- {item.title} (Page {page_num + 1})")
+            except Exception:
+                continue
+
+def get_bookmarks_for_mode(outline, reader, mode="all"):
+    """
+    Extracts bookmarks based on the selected mode.
+    mode="all": Recursive (Parents + Children)
+    mode="parent": Top-level items only
+    """
+    bookmarks = []
+
+    if mode == "parent":
+        # In pypdf, reader.outline is a list.
+        # It contains Destination objects and lists (which are children of the preceding Destination).
+        # For parent mode, we iterate the top list and only pick Destination objects.
+        for item in outline:
+            if not isinstance(item, list):
+                try:
+                    page_number = reader.get_destination_page_number(item)
+                    if page_number is not None:
+                        bookmarks.append((item.title, page_number))
+                except Exception:
+                    continue
+    else:
+        # Recursive extraction for "all"
+        def _extract_recursive(items):
+            for item in items:
+                if isinstance(item, list):
+                    _extract_recursive(item)
+                else:
+                    try:
+                        page_number = reader.get_destination_page_number(item)
+                        if page_number is not None:
+                            bookmarks.append((item.title, page_number))
+                    except Exception:
+                        continue
+        _extract_recursive(outline)
+    
+    return bookmarks
+
+def split_pdf_by_bookmarks(pdf_path, mode=None):
+    """
+    mode: 'parent', 'all', or None (interactive ask)
+    """
     pdf_path = Path(pdf_path).resolve()
     if not pdf_path.exists():
         print(f"Error: File not found at {pdf_path}")
@@ -44,49 +101,43 @@ def split_pdf_by_bookmarks(pdf_path):
         print("No bookmarks found in this PDF.")
         return
 
+    # --- Interactive Preview & Mode Selection ---
+    if mode is None:
+        print("\n--- PDF Bookmark Preview ---")
+        preview_outline(outline, reader)
+        print("----------------------------\n")
+        
+        while True:
+            choice = input("How would you like to split?\n1. Split by Parent chapters only (Top level)\n2. Split by All bookmarks (Parents & Children)\nEnter 1 or 2: ").strip()
+            if choice == "1":
+                mode = "parent"
+                break
+            elif choice == "2":
+                mode = "all"
+                break
+            else:
+                print("Invalid choice. Please enter 1 or 2.")
+
+    print(f"\nProceeding with mode: {mode.upper()}")
+
+    # Extract bookmarks based on mode
+    bookmarks = get_bookmarks_for_mode(outline, reader, mode)
+
+    # Sort bookmarks by page number
+    bookmarks.sort(key=lambda x: x[1])
+
+    if not bookmarks:
+        print("Could not extract valid page numbers from bookmarks.")
+        return
+
+    print(f"Found {len(bookmarks)} split points.")
+
     # Create output directory
     abbr = get_abbreviation(pdf_path.name)
     output_dir_name = f"chapter_split_{abbr}"
     output_dir = pdf_path.parent / output_dir_name
     output_dir.mkdir(exist_ok=True)
-    print(f"Created output directory: {output_dir}")
-
-    # Process outline
-    # We need to flatten the outline to get a linear sequence of start pages
-    # pypdf outline can contain nested lists. For this utility, we'll focus on top-level or flattened linear split.
-    
-    bookmarks = []
-
-    def _extract_bookmarks(items):
-        for item in items:
-            if isinstance(item, list):
-                _extract_bookmarks(item)
-            else:
-                try:
-                    # pypdf Destination object has /Title and /Page
-                    page_number = reader.get_destination_page_number(item)
-                    if page_number is not None:
-                        bookmarks.append((item.title, page_number))
-                except Exception:
-                    # Sometimes items are invalid or point to external links
-                    continue
-
-    _extract_bookmarks(outline)
-
-    # Sort bookmarks by page number
-    bookmarks.sort(key=lambda x: x[1])
-
-    # Filter out duplicates (same page) if any, keeping the first title usually, 
-    # but sometimes multiple chapters start on same page? Let's keep them distinct if titles differ?
-    # For splitting, we usually want distinct page ranges.
-    # If multiple bookmarks point to same page, it's ambiguous. We will just take the unique start pages.
-    # However, user wants "split according to TOC".
-    
-    if not bookmarks:
-        print("Could not extract valid page numbers from bookmarks.")
-        return
-
-    print(f"Found {len(bookmarks)} bookmarks.")
+    print(f"Output directory: {output_dir}")
 
     total_pages = len(reader.pages)
     
@@ -97,9 +148,8 @@ def split_pdf_by_bookmarks(pdf_path):
         else:
             end_page = total_pages
 
-        # If a bookmark starts on same page as next one (e.g. sub-chapter), 
-        # the range is 0. We skip empty ranges or just extract that single page?
-        # Let's assume user wants content.
+        # If a bookmark starts on same page as next one, range is 0. 
+        # In 'parent' mode, this shouldn't happen often unless parents share a page.
         if end_page <= start_page:
             continue
 
@@ -118,10 +168,7 @@ def split_pdf_by_bookmarks(pdf_path):
         print(f"Saved: {out_filename} (Pages {start_page+1}-{end_page})")
 
     print("\nSplitting complete!")
-    print(f"Output folder: {output_dir}")
 
-
-import shlex
 
 def main():
     print("PDF Chapter Splitter")
@@ -130,32 +177,22 @@ def main():
     
     # Use shlex to parse shell-style arguments (handles quotes and standard escaping)
     try:
-        # split returns a list of arguments; we expect just one file path.
-        # This handles cases like: /path/to/file\ name.pdf or "/path/to/file name.pdf"
         parts = shlex.split(file_path_input)
         if not parts:
             print("No file path provided.")
             return
         file_path_str = parts[0]
     except ValueError as e:
-        # Fallback for simple quote stripping if shlex fails (e.g. mismatched quotes)
         print(f"Warning: parsing input failed ({e}), attempting simple cleanup...")
         file_path_str = file_path_input.replace('"', '').replace("'", "")
 
     # Check if file exists as-is from shlex
     path_obj = Path(file_path_str)
     
-    # Logic to handle "double escaping" where terminal adds quotes AND backslashes
-    # e.g. "path/to/file\ name.pdf" -> shlex keeps backslash -> path/to/file\ name.pdf
-    # But filesystem wants: path/to/file name.pdf
     if not path_obj.exists():
-        # Try removing backslashes used for escaping spaces/parens that might have been preserved
-        # This is a heuristic: if strict path doesn't exist, try unescaping common shell chars
+        # Fallback for paths with escaped characters that shlex preserved
         cleaned_path = file_path_str.replace(r'\ ', ' ').replace(r'\(', '(').replace(r'\)', ')')
         if Path(cleaned_path).exists():
             file_path_str = cleaned_path
         
     split_pdf_by_bookmarks(file_path_str)
-
-if __name__ == "__main__":
-    main()
