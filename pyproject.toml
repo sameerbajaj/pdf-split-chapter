@@ -2,6 +2,10 @@
 name = "pdf-split-chapter"
 version = "0.1.0"
 description = "Split PDF files based on table of contents/bookmarks"
+authors = [
+    {name = "Sameer Bajaj", email = "sameer@sameerbajaj.com"}
+]
+license = {text = "MIT"}
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -17,3 +21,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pdf_split_chapter"]
+[project.urls]
+Homepage = "https://sameerbajaj.com"
+Repository = "https://github.com/sameerbajaj/pdf-split-chapter"
