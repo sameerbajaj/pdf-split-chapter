@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "pdf-split-chapter"
 version = "0.1.0"
@@ -5,7 +9,7 @@ description = "Split PDF files based on table of contents/bookmarks"
 authors = [
     {name = "Sameer Bajaj", email = "sameer@sameerbajaj.com"}
 ]
-license = {text = "MIT"}
+license = "MIT"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -13,14 +17,12 @@ dependencies = [
 ]
 
 [project.scripts]
-pdf-split-chapter = "pdf_split_chapter.main:main"
+pdf-split-chapter = "pdf_split_chapter:main"
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+[tool.setuptools]
+py-modules = ["pdf_split_chapter"]
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/pdf_split_chapter"]
 [project.urls]
-Homepage = "https://sameerbajaj.com"
+Homepage = "https://sameerbajaj.com/tools/pdf-toc/"
+Website = "https://sameerbajaj.com"
 Repository = "https://github.com/sameerbajaj/pdf-split-chapter"

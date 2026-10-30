@@ -12,4 +12,4 @@ Follow the prompts to drag and drop your PDF file.
 
 ---
 
-Part of the open-source tools collection by [Sameer Bajaj](https://sameerbajaj.com).
+Part of the open-source tools collection by [Sameer Bajaj](https://sameerbajaj.com). Learn more on the [project page](https://sameerbajaj.com/tools/pdf-toc/).
